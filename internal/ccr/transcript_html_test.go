@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alecthomas/chroma/v2/lexers"
 )
 
 func TestBuildUnifiedDiff(t *testing.T) {
@@ -147,40 +149,32 @@ func TestPrettyJSONInvalidReturnsRaw(t *testing.T) {
 	}
 }
 
-func TestGuessLexerByName(t *testing.T) {
-	if l := guessLexer("bash"); l == nil || l.Config().Name != "Bash" {
-		t.Errorf("guessLexer(bash) = %+v, want Bash lexer", l)
+func TestGuessLexer(t *testing.T) {
+	for in, want := range map[string]string{
+		"bash":              "Bash",       // a lexer name
+		"main.go":           "Go",         // a file path, by its extension
+		"/src/app/index.ts": "TypeScript", //
+		"":                  lexers.Fallback.Config().Name,
+		"no-such-thing.zzz": lexers.Fallback.Config().Name,
+	} {
+		if l := guessLexer(in); l == nil || l.Config().Name != want {
+			t.Errorf("guessLexer(%q) = %v, want the %s lexer", in, l, want)
+		}
 	}
 }
 
-func TestGuessLexerByPathExtension(t *testing.T) {
-	if l := guessLexer("main.go"); l == nil || l.Config().Name != "Go" {
-		t.Errorf("guessLexer(main.go) = %+v, want Go lexer", l)
-	}
-}
-
-func TestGuessLexerEmptyName(t *testing.T) {
-	if l := guessLexer(""); l == nil {
-		t.Error("guessLexer(\"\") should fall back to a non-nil lexer")
-	}
-}
-
-func TestGuessLexerFallback(t *testing.T) {
-	if l := guessLexer("no-such-thing.zzz"); l == nil {
-		t.Error("guessLexer should fall back to a non-nil lexer for unknown input")
-	}
-}
-
-func TestHighlightCodeEmpty(t *testing.T) {
+func TestHighlightCode(t *testing.T) {
 	if got := highlightCode("   ", "bash"); got != "" {
 		t.Errorf("highlightCode(blank) = %q, want empty string", got)
 	}
-}
-
-func TestHighlightCodeNonEmpty(t *testing.T) {
+	// highlighted means split into styled tokens, not just echoed back
 	got := highlightCode("echo hi", "bash")
-	if !strings.Contains(got, "echo") {
-		t.Errorf("highlightCode = %q, want it to contain the code", got)
+	if !strings.Contains(got, "echo") || !strings.Contains(got, "<span") {
+		t.Errorf("highlightCode = %q, want the code split into styled tokens", got)
+	}
+	// and markup in the code is escaped rather than passed through
+	if got := highlightCode("<b>x</b>", "text"); strings.Contains(got, "<b>") {
+		t.Errorf("highlightCode = %q, want the markup escaped", got)
 	}
 }
 

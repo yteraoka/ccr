@@ -268,8 +268,8 @@ func (m pickerModel) updateHistory(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			entry := sessionEntry{id: r.sessionID, cwd: r.cwd, configDir: r.configDir}
 			rememberConfigDir(r.configDir)
 			if path, err := lookupSessionFile(r.sessionID); err == nil {
-				if cwd, _, _, err := readSessionSummary(path); err == nil && cwd != "" {
-					entry.cwd = cwd
+				if info, err := parseSessionInfo(path); err == nil && info.cwd != "" {
+					entry.cwd = info.cwd
 				}
 				// a running session must not be moved, and unlike the
 				// picker's rows the history knows nothing of what runs; the
@@ -286,7 +286,7 @@ func (m pickerModel) updateHistory(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				v.status = "this session's transcript is gone (v shows what the history kept)"
 				return m, nil
 			}
-			viewer, err := newJSONLViewer(r.sessionID)
+			viewer, err := openJSONLViewer(sessionEntry{id: r.sessionID})
 			if err != nil {
 				v.status = "error: " + err.Error()
 			} else {
@@ -376,23 +376,28 @@ func (v *historyView) messageView(width, height int) string {
 	lines = append(lines, "")
 
 	var body []string
-	firstHit := -1
 	for _, l := range strings.Split(r.text, "\n") {
-		for _, wl := range wrap(l, width) {
-			src := []rune(wl)
-			hit, first := markTerms(src, v.terms)
-			if first >= 0 && firstHit < 0 {
-				firstHit = len(body)
+		body = append(body, wrap(l, width)...)
+	}
+	room := max(0, height-len(lines))
+	start := 0
+	if len(body) > room {
+		for i, l := range body {
+			if _, first := markTerms([]rune(l), v.terms); first >= 0 {
+				if i > 0 {
+					start = min(i-1, len(body)-room)
+				}
+				break
 			}
-			body = append(body, renderHits(src, hit, true))
 		}
 	}
-	room := height - len(lines)
-	start := 0
-	if firstHit > 0 && len(body) > room {
-		start = min(firstHit-1, len(body)-room)
+	// only what fits is highlighted: a long answer would otherwise be
+	// styled in full on every redraw
+	for _, l := range body[start:min(start+room, len(body))] {
+		src := []rune(l)
+		hit, _ := markTerms(src, v.terms)
+		lines = append(lines, renderHits(src, hit, true))
 	}
-	lines = append(lines, body[start:]...)
 	if len(lines) > height {
 		lines = lines[:height]
 	}

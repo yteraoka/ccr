@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -66,10 +67,9 @@ type pickerModel struct {
 	// global is -g: the history screen then searches every project too.
 	global bool
 
+	// search is the "/" filter. The cursor and every key walk the rows it
+	// leaves showing (rows), not the whole list.
 	search incrementalSearch
-	// matches are the indices into sessions the filter leaves showing; the
-	// cursor and every key walk these, not the whole list.
-	matches []int
 
 	statusMsg string
 
@@ -180,7 +180,7 @@ func (m pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !ok {
 				return m, nil
 			}
-			viewer, err := newJSONLViewer(session.id)
+			viewer, err := openJSONLViewer(session)
 			if err != nil {
 				m.statusMsg = "error: " + err.Error()
 			} else {
@@ -201,7 +201,7 @@ func (m pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // ran in is gone: then it first asks for another one to move it to.
 func (m pickerModel) resume(entry sessionEntry) (tea.Model, tea.Cmd) {
 	if entry.cwd != "" && !dirExists(entry.cwd) {
-		if path, err := lookupSessionFile(entry.id); err == nil {
+		if path, err := entry.sessionFile(); err == nil {
 			m.relocate = newRelocatePrompt(entry, path)
 			return m, nil
 		}
@@ -226,7 +226,7 @@ func (m pickerModel) openTranscript(sessionID string) (url, status string) {
 	return url, "serving at " + url
 }
 
-// loadPreview parses the currently highlighted session's file so the
+// loadPreview reads the currently highlighted session's file so the
 // preview pane can show its directory, file size, and recent prompts.
 func (m *pickerModel) loadPreview() {
 	session, ok := m.current()
@@ -245,7 +245,7 @@ func (m *pickerModel) loadPreview() {
 	}
 	m.preview.sessionID = id
 
-	path, err := lookupSessionFile(id)
+	path, err := session.sessionFile()
 	if err != nil {
 		m.resetPreview(err)
 		return
@@ -255,7 +255,8 @@ func (m *pickerModel) loadPreview() {
 		m.resetPreview(err)
 		return
 	}
-	parsed, err := parseSessionInfo(path)
+	// a session that has not changed since it was listed is not read again
+	parsed, err := session.sessionInfoAt(path, info.Size(), info.ModTime())
 	if err != nil {
 		m.resetPreview(err)
 		return
@@ -315,10 +316,7 @@ func (m pickerModel) searchText(i int) string {
 // rows are the sessions currently on show: all of them until a filter
 // narrows it.
 func (m *pickerModel) rows() []int {
-	if m.matches == nil {
-		m.matches = m.search.filter(len(m.sessions), m.searchText)
-	}
-	return m.matches
+	return m.search.rows(len(m.sessions), m.searchText)
 }
 
 // visibleSessions is what the list draws, in the order it draws them.
@@ -341,10 +339,10 @@ func (m *pickerModel) current() (sessionEntry, bool) {
 	return m.sessions[rows[m.cursor]], true
 }
 
-// refilter rebuilds the visible rows after the query changed, putting the
-// cursor back at the top: the rows under it are not the ones it was on.
+// refilter follows a change of the query (rows works out the rows it
+// leaves), putting the cursor back at the top: the rows under it are not
+// the ones it was on.
 func (m *pickerModel) refilter() {
-	m.matches = m.search.filter(len(m.sessions), m.searchText)
 	m.cursor = 0
 	m.loadPreview()
 }
@@ -638,6 +636,19 @@ func wrap(s string, width int) []string {
 func truncate(s string, width int) string {
 	if width <= 0 {
 		return s
+	}
+	// runewidth measures all of s before cutting it, and a jsonl line can
+	// be megabytes long. When a prefix of s is already too wide, cutting it
+	// gives the same result; only when it is not (a run of zero-width
+	// characters, say) does all of s have to be measured.
+	if limit := (width + 1) * utf8.UTFMax * 4; len(s) > limit {
+		cut := limit
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		if prefix := s[:cut]; runewidth.StringWidth(prefix) > width {
+			return runewidth.Truncate(prefix, width, "…")
+		}
 	}
 	return runewidth.Truncate(s, width, "…")
 }

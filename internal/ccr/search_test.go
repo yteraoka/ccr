@@ -1,31 +1,18 @@
 package ccr
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
-// rowsAt stands in for a list being filtered.
-func rowsAt(items ...string) (int, func(int) string) {
-	return len(items), func(i int) string { return items[i] }
-}
-
-func (s incrementalSearch) matched(items ...string) []string {
-	n, at := rowsAt(items...)
+// matched filters items as a list would, returning the ones left showing.
+func (s *incrementalSearch) matched(items ...string) []string {
 	var out []string
-	for _, i := range s.filter(n, at) {
+	for _, i := range s.rows(len(items), func(i int) string { return items[i] }) {
 		out = append(out, items[i])
 	}
 	return out
-}
-
-func equal(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestSearchNarrowsToMatchesAsItIsTyped(t *testing.T) {
@@ -38,13 +25,13 @@ func TestSearchNarrowsToMatchesAsItIsTyped(t *testing.T) {
 			t.Fatalf("typing %q: changed=%v handled=%v, want both true", c, changed, handled)
 		}
 	}
-	if got, want := s.matched(items...), []string{"charlie", "chart"}; !equal(got, want) {
+	if got, want := s.matched(items...), []string{"charlie", "chart"}; !slices.Equal(got, want) {
 		t.Errorf("matches = %v, want %v", got, want)
 	}
 
 	// backspace widens it again
 	s.key("backspace", "")
-	if got, want := s.matched(items...), []string{"charlie", "chart"}; !equal(got, want) {
+	if got, want := s.matched(items...), []string{"charlie", "chart"}; !slices.Equal(got, want) {
 		t.Errorf("after backspace = %v, want everything matching %q", got, want)
 	}
 	s.key("backspace", "")
@@ -57,7 +44,7 @@ func TestSearchIsCaseInsensitive(t *testing.T) {
 	var s incrementalSearch
 	s.begin()
 	s.key("b", "b")
-	if got, want := s.matched("Alpha", "BRAVO"), []string{"BRAVO"}; !equal(got, want) {
+	if got, want := s.matched("Alpha", "BRAVO"), []string{"BRAVO"}; !slices.Equal(got, want) {
 		t.Errorf("matches = %v, want %v", got, want)
 	}
 }
@@ -153,5 +140,68 @@ func TestSearchWithNoQueryMatchesEverything(t *testing.T) {
 	}
 	if s.filtering() {
 		t.Error("an empty query is not a filter")
+	}
+}
+
+// Typing one more character only narrows what the shorter query left, so
+// rows checks those again rather than the whole list; whatever it skips
+// must be what the full check would have dropped anyway.
+func TestSearchNarrowsFromThePreviousMatches(t *testing.T) {
+	items := []string{"alpha", "bravo", "charlie", "chart", "Archive"}
+	var checked []int
+	at := func(i int) string { checked = append(checked, i); return items[i] }
+	var s incrementalSearch
+	s.begin()
+
+	s.key("c", "c")
+	s.rows(len(items), at)
+	checked = nil
+	s.key("h", "h")
+	rows := s.rows(len(items), at)
+	if want := []int{2, 3, 4}; !slices.Equal(rows, want) {
+		t.Errorf("rows for %q = %v, want %v", s.query, rows, want)
+	}
+	if want := []int{2, 3, 4}; !slices.Equal(checked, want) {
+		t.Errorf("checked rows %v, want only the %v that matched %q", checked, want, "c")
+	}
+
+	// asking again with nothing typed checks nothing
+	checked = nil
+	s.rows(len(items), at)
+	if len(checked) != 0 {
+		t.Errorf("checked rows %v again for an unchanged query", checked)
+	}
+
+	// a shorter query can match rows the longer one dropped, so it starts over
+	s.key("backspace", "")
+	s.key("backspace", "")
+	s.key("r", "r")
+	if got := s.rows(len(items), at); !slices.Equal(got, []int{1, 2, 3, 4}) {
+		t.Errorf("rows for %q = %v, want every row with an r", s.query, got)
+	}
+}
+
+func TestContainsFold(t *testing.T) {
+	for _, c := range []struct {
+		s, needle string
+		want      bool
+	}{
+		{"Hello World", "o w", true},
+		{"HELLO", "hello", true},
+		{"hello", "", true},
+		{"hel", "hello", false},
+		{"say HeLLo", "hello", true},
+		{"hellx hello", "hello", true}, // a near miss before the real one
+		{"日本語のTEXT", "text", true},
+		// a needle that is not ASCII falls back to lower-casing s
+		{"ÄBC", "äb", true},
+		{"abc", "äb", false},
+	} {
+		if got := containsFold(c.s, c.needle); got != c.want {
+			t.Errorf("containsFold(%q, %q) = %v, want %v", c.s, c.needle, got, c.want)
+		}
+		if want := strings.Contains(strings.ToLower(c.s), c.needle); c.want != want {
+			t.Errorf("case %q/%q disagrees with strings.Contains(ToLower)", c.s, c.needle)
+		}
 	}
 }

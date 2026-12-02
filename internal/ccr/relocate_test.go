@@ -92,9 +92,6 @@ func TestSessionCwdFollowsTheProjectDirectory(t *testing.T) {
 			path := filepath.Join(cfg, "projects", encodeProjectDir(c.project), c.name+".jsonl")
 			writeTranscript(t, path, lines...)
 
-			if got, _, _, err := readSessionSummary(path); err != nil || got != c.want {
-				t.Errorf("readSessionSummary cwd = %q (%v), want %q", got, err, c.want)
-			}
 			if info, err := parseSessionInfo(path); err != nil || info.cwd != c.want {
 				t.Errorf("parseSessionInfo cwd = %q (%v), want %q", info.cwd, err, c.want)
 			}
@@ -162,10 +159,10 @@ func TestPickerEnterOnGoneDirectoryAsksWhereAndMoves(t *testing.T) {
 	if _, err := os.Stat(moved); err != nil {
 		t.Errorf("the session was not moved: %v", err)
 	}
-	if got, _, _, _ := readSessionSummary(moved); got != cwd {
+	if got, _ := parseSessionInfo(moved); got.cwd != cwd {
 		// claude has not written a line in the new place yet; the next
 		// resume is what records it, and from then on the new cwd wins
-		t.Errorf("moved session's cwd = %q, want the old one %q until claude writes there", got, cwd)
+		t.Errorf("moved session's cwd = %q, want the old one %q until claude writes there", got.cwd, cwd)
 	}
 }
 

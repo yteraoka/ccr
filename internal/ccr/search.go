@@ -1,6 +1,10 @@
 package ccr
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
 
 // incrementalSearch is the "/" filter shared by the session list and the
 // jsonl index. While a query is set the list shows only the rows matching
@@ -12,6 +16,11 @@ import "strings"
 type incrementalSearch struct {
 	typing bool
 	query  string
+
+	// matches are the rows the query leaves showing, as rows last computed
+	// them for matchedQuery.
+	matches      []int
+	matchedQuery string
 }
 
 // begin opens the prompt on a fresh query.
@@ -22,6 +31,24 @@ func (s *incrementalSearch) begin() {
 // clear drops the query and closes the prompt.
 func (s *incrementalSearch) clear() {
 	*s = incrementalSearch{}
+}
+
+// rows returns the indices of the rows (out of n, row i reading at(i))
+// that match the query: all of them when there is none. The answer is
+// kept until the query changes, and a query that only grew (one more
+// character typed) is checked against the rows the shorter one left,
+// rather than against every row again.
+func (s *incrementalSearch) rows(n int, at func(int) string) []int {
+	if s.matches != nil && s.matchedQuery == s.query {
+		return s.matches
+	}
+	needle := strings.ToLower(s.query)
+	var candidates []int
+	if s.matches != nil && strings.Contains(needle, strings.ToLower(s.matchedQuery)) {
+		candidates = s.matches
+	}
+	s.matches, s.matchedQuery = filterRows(n, candidates, at, needle), s.query
+	return s.matches
 }
 
 // filtering reports whether the list is narrowed to the query.
@@ -45,21 +72,9 @@ func (s incrementalSearch) prompt(matched, total int) string {
 	case matched == 0:
 		line += "   (no match, esc to clear)"
 	default:
-		line += "   " + itoa(matched) + "/" + itoa(total) + "   (esc to clear)"
+		line += "   " + strconv.Itoa(matched) + "/" + strconv.Itoa(total) + "   (esc to clear)"
 	}
 	return line
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var digits []byte
-	for n > 0 {
-		digits = append([]byte{byte('0' + n%10)}, digits...)
-		n /= 10
-	}
-	return string(digits)
 }
 
 // key applies one keypress to the search. changed says the query moved, so
@@ -96,15 +111,66 @@ func (s *incrementalSearch) key(key, text string) (changed, handled bool) {
 	return false, false
 }
 
-// filter returns the rows matching the query, as indices into the full
-// list. Everything matches when there is no query.
-func (s incrementalSearch) filter(rows int, at func(int) string) []int {
-	matches := make([]int, 0, rows)
-	needle := strings.ToLower(s.query)
-	for i := 0; i < rows; i++ {
-		if needle == "" || strings.Contains(strings.ToLower(at(i)), needle) {
+// filterRows returns the rows containing needle (lower case), ignoring
+// case: out of candidates when it is not nil, otherwise out of all n.
+func filterRows(n int, candidates []int, at func(int) string, needle string) []int {
+	if candidates == nil {
+		candidates = make([]int, n)
+		for i := range candidates {
+			candidates[i] = i
+		}
+		if needle == "" {
+			return candidates
+		}
+	}
+	matches := make([]int, 0, len(candidates))
+	for _, i := range candidates {
+		if containsFold(at(i), needle) {
 			matches = append(matches, i)
 		}
 	}
 	return matches
+}
+
+// containsFold reports whether s contains needle, which is lower case,
+// ignoring case. An ASCII needle (what is almost always typed) is looked
+// for without lower-casing a copy of s, which for the jsonl viewer would
+// mean copying the whole file on every keystroke.
+func containsFold(s, needle string) bool {
+	if needle == "" {
+		return true
+	}
+	for i := 0; i < len(needle); i++ {
+		if needle[i] >= utf8.RuneSelf {
+			return strings.Contains(strings.ToLower(s), needle)
+		}
+	}
+	first, firstUpper := needle[0], upperASCII(needle[0])
+	for i := 0; i+len(needle) <= len(s); i++ {
+		if c := s[i]; c != first && c != firstUpper {
+			continue
+		}
+		j := 1
+		for j < len(needle) && lowerASCII(s[i+j]) == needle[j] {
+			j++
+		}
+		if j == len(needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
+func upperASCII(c byte) byte {
+	if 'a' <= c && c <= 'z' {
+		return c - ('a' - 'A')
+	}
+	return c
 }

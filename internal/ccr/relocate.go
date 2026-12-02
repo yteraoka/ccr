@@ -51,6 +51,7 @@ func (r *relocatePrompt) key(key, text string) (entry sessionEntry, done, ok boo
 		}
 		entry = r.entry
 		entry.cwd = dir
+		entry.file = listedFile{} // it is no longer where it was listed
 		return entry, true, true
 	case "tab":
 		r.input = completeDir(r.input)

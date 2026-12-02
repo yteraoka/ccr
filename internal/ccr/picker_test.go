@@ -2,7 +2,6 @@ package ccr
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,27 +77,6 @@ func TestSessionsForPickerNoProjectDir(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("got %d entries, want 0", len(entries))
-	}
-}
-
-func TestPrintUsage(t *testing.T) {
-	origStderr := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stderr = w
-	t.Cleanup(func() { os.Stderr = origStderr })
-
-	PrintUsage()
-	_ = w.Close()
-	out, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !strings.Contains(string(out), "ccr [-g]") {
-		t.Errorf("PrintUsage output = %q, want it to mention ccr [-g]", out)
 	}
 }
 

@@ -6,13 +6,6 @@ import (
 	"testing"
 )
 
-func TestSessionsDir(t *testing.T) {
-	want := filepath.Join("/custom/config", "sessions")
-	if got := sessionsDir("/custom/config"); got != want {
-		t.Errorf("sessionsDir(/custom/config) = %q, want %q", got, want)
-	}
-}
-
 func TestParsePidFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "123.json")

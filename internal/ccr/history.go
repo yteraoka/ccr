@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -443,7 +444,7 @@ func markTerms(src []rune, terms [][]rune) (hit []bool, first int) {
 	first = -1
 	for _, t := range terms {
 		for i := 0; i+len(t) <= len(folded); i++ {
-			if string(folded[i:i+len(t)]) != string(t) {
+			if folded[i] != t[0] || !slices.Equal(folded[i:i+len(t)], t) {
 				continue
 			}
 			for j := i; j < i+len(t); j++ {
