@@ -42,7 +42,7 @@ func TestLoadJSONLLinesKeepsEveryLineIncludingUnparseableOnes(t *testing.T) {
 		t.Errorf("first line = %+v, want its type and timestamp", lines[0])
 	}
 	// a line that is not JSON is still listed: seeing it is the point
-	if lines[1].kind != "" || string(lines[1].raw) != "not json at all" {
+	if lines[1].kind != "" || lines[1].raw != "not json at all" {
 		t.Errorf("unparseable line = %+v, want it listed verbatim", lines[1])
 	}
 	// no timestamp means no time shown, rather than a zero one

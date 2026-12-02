@@ -159,6 +159,9 @@ func TestHistoryMessageViewStartsNearTheMatch(t *testing.T) {
 	if !strings.Contains(ansi.Strip(view), "ここで vec1 を使う") {
 		t.Errorf("message view does not show the match:\n%s", ansi.Strip(view))
 	}
+	if !strings.Contains(view, searchHitStyle.Render("vec1")) {
+		t.Errorf("message view does not highlight the match:\n%q", view)
+	}
 	if lines := strings.Count(view, "\n") + 1; lines != 10 {
 		t.Errorf("message view is %d lines, want 10", lines)
 	}

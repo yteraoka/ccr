@@ -60,6 +60,9 @@ type sessionInfo struct {
 //   - usage: cumulative token usage, split by kind, summed across every
 //     assistant message and de-duplicated by message id
 //   - cost: the last "cost-state" line, if the file has any
+//
+// A file that fails partway (a line too long to read, say) still yields
+// what was read before the failure, alongside the error.
 func parseSessionInfo(path string) (sessionInfo, error) {
 	var info sessionInfo
 
@@ -88,9 +91,7 @@ func parseSessionInfo(path string) (sessionInfo, error) {
 			info.aiTitle = rec.AiTitle
 		}
 		if rec.Type == "last-prompt" && rec.LastPrompt != "" {
-			if len(info.prompts) == 0 || info.prompts[len(info.prompts)-1] != rec.LastPrompt {
-				info.prompts = append(info.prompts, rec.LastPrompt)
-			}
+			info.addPrompt(rec.LastPrompt)
 		}
 		if rec.Type == "cost-state" {
 			// decoded separately: only these lines carry it, and it is far
@@ -110,14 +111,25 @@ func parseSessionInfo(path string) (sessionInfo, error) {
 			}
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return sessionInfo{}, err
-	}
-
 	info.cwd = cwds.cwd()
-	if len(info.prompts) > 3 {
-		info.prompts = info.prompts[len(info.prompts)-3:]
-	}
+	return info, scanner.Err()
+}
 
-	return info, nil
+// maxPreviewPrompts is how many of the latest prompts sessionInfo keeps.
+const maxPreviewPrompts = 3
+
+// addPrompt records prompt as the latest one, unless it repeats the one
+// before it, keeping only the last maxPreviewPrompts: the info of every
+// listed session is held for the picker's lifetime, so it must not pin
+// every prompt a long session ever had.
+func (info *sessionInfo) addPrompt(prompt string) {
+	n := len(info.prompts)
+	switch {
+	case n > 0 && info.prompts[n-1] == prompt:
+	case n < maxPreviewPrompts:
+		info.prompts = append(info.prompts, prompt)
+	default:
+		copy(info.prompts, info.prompts[1:])
+		info.prompts[n-1] = prompt
+	}
 }

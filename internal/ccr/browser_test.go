@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,7 +70,7 @@ func TestOpenInBrowserFallsBackOnMacOSWhenUnset(t *testing.T) {
 		t.Fatalf("openInBrowser: %v", err)
 	}
 	want := []string{"open", "http://localhost:8000/"}
-	if !equalSlices(*captured, want) {
+	if !slices.Equal(*captured, want) {
 		t.Errorf("argv = %v, want %v", *captured, want)
 	}
 }
@@ -86,7 +87,7 @@ func TestFallbackOpenerArgvFor(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.goos, func(t *testing.T) {
 			got := fallbackOpenerArgvFor(c.goos)
-			if !equalSlices(got, c.want) {
+			if !slices.Equal(got, c.want) {
 				t.Errorf("fallbackOpenerArgvFor(%q) = %v, want %v", c.goos, got, c.want)
 			}
 		})
@@ -101,7 +102,7 @@ func TestOpenInBrowserAppendsURLByDefault(t *testing.T) {
 		t.Fatalf("openInBrowser: %v", err)
 	}
 	want := []string{"google-chrome", "http://localhost:8000/"}
-	if !equalSlices(*captured, want) {
+	if !slices.Equal(*captured, want) {
 		t.Errorf("argv = %v, want %v", *captured, want)
 	}
 }
@@ -114,7 +115,7 @@ func TestOpenInBrowserSubstitutesPercentS(t *testing.T) {
 		t.Fatalf("openInBrowser: %v", err)
 	}
 	want := []string{"myopener", "--url=http://localhost:8000/", "--flag"}
-	if !equalSlices(*captured, want) {
+	if !slices.Equal(*captured, want) {
 		t.Errorf("argv = %v, want %v", *captured, want)
 	}
 }
@@ -133,7 +134,7 @@ func TestOpenInBrowserWindowsSideOpenerGetsRawURL(t *testing.T) {
 		"url.dll,FileProtocolHandler",
 		"http://localhost:8000/",
 	}
-	if !equalSlices(*captured, want) {
+	if !slices.Equal(*captured, want) {
 		t.Errorf("argv = %v, want %v", *captured, want)
 	}
 }
@@ -242,18 +243,6 @@ func TestRunningTranscriptServerURLAfterServed(t *testing.T) {
 	if url != want {
 		t.Errorf("runningTranscriptServerURL = %q, want %q", url, want)
 	}
-}
-
-func equalSlices(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestParseTranscriptPath(t *testing.T) {

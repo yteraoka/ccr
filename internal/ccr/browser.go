@@ -141,7 +141,7 @@ func handleTranscriptRequest(w http.ResponseWriter, r *http.Request) {
 
 func writeHTML(w http.ResponseWriter, content string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(content))
+	_, _ = io.WriteString(w, content)
 }
 
 // maxRawLineBytes bounds a single raw-line request. The page only ever asks

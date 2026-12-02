@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,7 +24,9 @@ type jsonlLine struct {
 	number int
 	kind   string // the line's "type" field
 	time   string // its timestamp in local time, blank when it has none
-	raw    []byte
+	// raw is kept as a string: the filter and the index read it on every
+	// keystroke, and as []byte each would need a copy of it.
+	raw string
 }
 
 // jsonlViewer is the full-screen preview of a session's jsonl. It shows an
@@ -41,19 +44,15 @@ type jsonlViewer struct {
 	detailTop  int
 	detailLine int
 
+	// search is the "/" filter. The cursor and every key walk the lines it
+	// leaves showing (rows), not the whole file.
 	search incrementalSearch
-	// matches are the indices into lines that the filter leaves showing;
-	// the cursor and every key walk these, not the whole file.
-	matches []int
 }
 
 // rows are the lines currently on show: all of them until a filter narrows
 // it.
 func (v *jsonlViewer) rows() []int {
-	if v.matches == nil {
-		v.matches = v.search.filter(len(v.lines), v.searchText)
-	}
-	return v.matches
+	return v.search.rows(len(v.lines), v.searchText)
 }
 
 // lineAt returns the line the cursor is on, and whether there is one.
@@ -65,16 +64,16 @@ func (v *jsonlViewer) lineAt(cursor int) (jsonlLine, bool) {
 	return v.lines[rows[cursor]], true
 }
 
-// refilter rebuilds the visible rows after the query changed, putting the
-// cursor back at the top: the rows under it are not the ones it was on.
+// refilter follows a change of the query (rows works out the lines it
+// leaves), putting the cursor back at the top: the rows under it are not
+// the ones it was on.
 func (v *jsonlViewer) refilter() {
-	v.matches = v.search.filter(len(v.lines), v.searchText)
 	v.cursor, v.top = 0, 0
 }
 
 // searchText is what "/" matches a line against: the whole raw line, so a
 // query reaches the type, the timestamp and anything in the payload.
-func (v *jsonlViewer) searchText(i int) string { return string(v.lines[i].raw) }
+func (v *jsonlViewer) searchText(i int) string { return v.lines[i].raw }
 
 // jsonlProbe is the little that the index needs out of each line. A line
 // that fails to parse is still listed: seeing it is the point of a raw
@@ -91,14 +90,20 @@ func loadJSONLLines(path string) ([]jsonlLine, error) {
 		return nil, err
 	}
 
+	// one copy of the file as a string, which every line's raw points into
+	text := string(data)
 	var lines []jsonlLine
+	offset := 0
 	for i, chunk := range bytes.Split(data, []byte("\n")) {
-		raw := bytes.TrimSpace(chunk)
-		if len(raw) == 0 {
+		start := offset
+		offset += len(chunk) + 1
+		line, lead := trimLine(chunk)
+		if len(line) == 0 {
 			continue
 		}
+		raw := text[start+lead : start+lead+len(line)]
 		var probe jsonlProbe
-		_ = json.Unmarshal(raw, &probe)
+		_ = json.Unmarshal(line, &probe)
 
 		stamp := ""
 		if probe.Timestamp != "" {
@@ -111,9 +116,9 @@ func loadJSONLLines(path string) ([]jsonlLine, error) {
 	return lines, nil
 }
 
-// newJSONLViewer opens the preview of sessionID's jsonl.
-func newJSONLViewer(sessionID string) (*jsonlViewer, error) {
-	path, err := lookupSessionFile(sessionID)
+// openJSONLViewer opens the preview of session's jsonl.
+func openJSONLViewer(session sessionEntry) (*jsonlViewer, error) {
+	path, err := session.sessionFile()
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +126,7 @@ func newJSONLViewer(sessionID string) (*jsonlViewer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &jsonlViewer{sessionID: sessionID, lines: lines}, nil
+	return &jsonlViewer{sessionID: session.id, lines: lines}, nil
 }
 
 // openDetail pretty-prints the line under the cursor, wrapped to width.
@@ -131,9 +136,9 @@ func (v *jsonlViewer) openDetail(width int) {
 		return
 	}
 
-	text := string(line.raw)
+	text := line.raw
 	var buf bytes.Buffer
-	if err := json.Indent(&buf, line.raw, "", "  "); err == nil {
+	if err := json.Indent(&buf, []byte(line.raw), "", "  "); err == nil {
 		text = buf.String()
 	}
 
@@ -380,7 +385,7 @@ func (v *jsonlViewer) indexView(width, height int) string {
 	lines := make([]string, 0, visible)
 	for i := v.top; i < end; i++ {
 		l := v.lines[rows[i]]
-		row := truncate(formatJSONLRow(fmt.Sprintf("%d", l.number), l.kind, l.time, string(l.raw)), width)
+		row := truncate(formatJSONLRow(strconv.Itoa(l.number), l.kind, l.time, l.raw), width)
 		if i == v.cursor {
 			row = selectedRowStyle.Render(row)
 		}

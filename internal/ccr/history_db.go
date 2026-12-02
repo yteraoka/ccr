@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -403,8 +405,15 @@ func scanIDs(rows *sql.Rows) ([]int64, error) {
 // messages loads the messages ids, in the order given.
 func (h *historyDB) messages(ids []int64) ([]historyMessage, error) {
 	byID := make(map[int64]historyMessage, len(ids))
-	for _, id := range ids {
-		ms, err := h.queryMessages(`SELECT id, session_id, role, text, cwd, config_dir, created_at FROM messages WHERE id = ?`, id)
+	// a query per batch rather than per id, the batches kept well under
+	// SQLite's limit on bound parameters (-l can ask for any number)
+	for batch := range slices.Chunk(ids, 500) {
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		ms, err := h.queryMessages(`SELECT id, session_id, role, text, cwd, config_dir, created_at FROM messages WHERE id IN (?`+
+			strings.Repeat(", ?", len(batch)-1)+`)`, args...)
 		if err != nil {
 			return nil, err
 		}

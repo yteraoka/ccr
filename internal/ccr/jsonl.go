@@ -1,13 +1,9 @@
 package ccr
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
-	"time"
+	"strings"
 )
 
 // Record represents a single line of a Claude Code session JSONL file.
@@ -84,13 +80,21 @@ func configDir() string {
 	return filepath.Join(home, ".claude")
 }
 
-var nonAlnumPattern = regexp.MustCompile(`[^a-zA-Z0-9]`)
-
 // encodeProjectDir converts a working directory path into the directory
 // name Claude Code uses for it under ${CLAUDE_CONFIG_DIR}/projects: every
-// character outside a-zA-Z0-9 becomes '-'.
+// character outside a-zA-Z0-9 becomes '-' (one per character, however many
+// bytes it takes).
 func encodeProjectDir(path string) string {
-	return nonAlnumPattern.ReplaceAllString(path, "-")
+	var b strings.Builder
+	b.Grow(len(path))
+	for _, r := range path {
+		if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }
 
 // cwdChooser picks, from the "cwd" fields of a session file's lines, the
@@ -131,40 +135,4 @@ func (c cwdChooser) cwd() string {
 		return c.matched
 	}
 	return c.first
-}
-
-// readSessionSummary scans a session file for the fields a list row needs:
-// the session's cwd (see cwdChooser), the
-// session's cumulative token usage (summed across every assistant message
-// and de-duplicated by message id), and the last successfully parsed
-// "timestamp" field found in the file (zero value if none found).
-func readSessionSummary(path string) (cwd string, usage tokenUsage, lastTimestamp time.Time, err error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", tokenUsage{}, time.Time{}, err
-	}
-	defer f.Close() //nolint:errcheck
-
-	seen := make(map[string]bool)
-	cwds := newCwdChooser(path)
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 1024*1024), 10*1024*1024)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		var rec Record
-		if err := json.Unmarshal(line, &rec); err != nil {
-			continue
-		}
-		cwds.add(rec.Cwd)
-		addTokens(seen, rec, &usage)
-		if rec.Timestamp != "" {
-			if t, err := time.Parse(time.RFC3339, rec.Timestamp); err == nil {
-				lastTimestamp = t
-			}
-		}
-	}
-	return cwds.cwd(), usage, lastTimestamp, scanner.Err()
 }

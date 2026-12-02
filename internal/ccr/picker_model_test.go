@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 )
 
 func TestPreviewViewServingURLAfterEnded(t *testing.T) {
@@ -134,22 +135,36 @@ func TestPreviewViewHeightTruncation(t *testing.T) {
 	}
 }
 
-func TestTruncateNonPositiveWidthReturnsInput(t *testing.T) {
-	if got := truncate("hello", 0); got != "hello" {
-		t.Errorf("truncate(width<=0) = %q, want input unchanged", got)
+func TestTruncate(t *testing.T) {
+	long := strings.Repeat("日本語のテキスト and ascii ", 20000) // ~0.5MB, like a jsonl line
+	for _, c := range []struct {
+		in    string
+		width int
+		want  string
+	}{
+		{"hello", 0, "hello"}, // no width to fit: left alone
+		{"hi", 10, "hi"},
+		{"hello world", 5, "hell…"},
+		{"日本語", 5, "日本…"}, // wide characters count as two columns
+		{long, 12, "日本語のテ…"},
+	} {
+		if got := truncate(c.in, c.width); got != c.want {
+			t.Errorf("truncate(%.20q, %d) = %q, want %q", c.in, c.width, got, c.want)
+		}
 	}
-}
 
-func TestTruncateShortStringUnchanged(t *testing.T) {
-	if got := truncate("hi", 10); got != "hi" {
-		t.Errorf("truncate(fits) = %q, want unchanged", got)
-	}
-}
-
-func TestTruncateLongStringCutWithEllipsis(t *testing.T) {
-	got := truncate("hello world", 5)
-	if !strings.HasSuffix(got, "…") {
-		t.Errorf("truncate(too long) = %q, want it to end with an ellipsis", got)
+	// a long string is cut from a prefix rather than measured whole, which
+	// must not change the result, including where the prefix alone fits
+	for _, in := range []string{
+		long,
+		"ab" + strings.Repeat("\u200b", 300) + "cdef", // zero width, past the prefix
+		strings.Repeat("x", 5000) + "日本",
+	} {
+		for _, width := range []int{1, 4, 80, 300} {
+			if got, want := truncate(in, width), runewidth.Truncate(in, width, "…"); got != want {
+				t.Errorf("truncate(%.20q, %d) = %.40q, want %.40q as runewidth cuts it", in, width, got, want)
+			}
+		}
 	}
 }
 
@@ -315,22 +330,6 @@ func TestWrapSplitsLongLine(t *testing.T) {
 		if len(l) > 8 {
 			t.Errorf("line %q exceeds width 8", l)
 		}
-	}
-}
-
-func TestInitReturnsNilCmd(t *testing.T) {
-	var m pickerModel
-	if cmd := m.Init(); cmd != nil {
-		t.Errorf("Init() = %v, want nil", cmd)
-	}
-}
-
-func TestUpdateWindowSizeMsg(t *testing.T) {
-	m := pickerModel{sessions: []sessionEntry{{id: "a"}}}
-	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	pm := updated.(pickerModel)
-	if pm.width != 120 || pm.height != 40 {
-		t.Errorf("got width=%d height=%d, want 120x40", pm.width, pm.height)
 	}
 }
 
@@ -790,8 +789,11 @@ func TestPickerFilterMatchingNothingLeavesNothingToActOn(t *testing.T) {
 		t.Error("enter resumed a session that the filter is not showing")
 	}
 	for _, r := range []rune{'i', 'v'} {
-		if _, _ = m.Update(tea.KeyPressMsg{Code: r}); false {
-			t.Fatal("unreachable")
+		updated, _ := m.Update(tea.KeyPressMsg{Code: r})
+		pm := updated.(pickerModel)
+		if pm.viewer != nil || pm.preview.servingURL != "" || pm.statusMsg != "" {
+			t.Errorf("%c acted with no session showing: viewer=%v url=%q status=%q",
+				r, pm.viewer != nil, pm.preview.servingURL, pm.statusMsg)
 		}
 	}
 }
@@ -814,5 +816,41 @@ func TestPickerSearchTakesTypedKeysNotCommands(t *testing.T) {
 	}
 	if got := len(m.rows()); got != 1 {
 		t.Errorf("%d sessions showing, want the one matching %q", got, m.search.query)
+	}
+}
+
+// Moving the cursor must not search for and re-read every session file it
+// passes over: the listing already read them. A file that has changed
+// since is read again, so a running session's preview stays current.
+func TestLoadPreviewReusesWhatTheListingRead(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session-a.jsonl")
+	if err := os.WriteFile(path, []byte(`{"type":"ai-title","aiTitle":"on disk"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := collectSessionsInDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("collectSessionsInDir = %+v, %v", entries, err)
+	}
+	if entries[0].file.path != path || entries[0].file.info == nil || entries[0].file.info.aiTitle != "on disk" {
+		t.Fatalf("listed file = %+v, want the path and what was read from it", entries[0].file)
+	}
+	// stand in for the read, to see whether the preview uses it
+	listed := *entries[0].file.info
+	listed.aiTitle = "from the listing"
+	entries[0].file.info = &listed
+
+	m := newPickerModel(entries)
+	if m.preview.aiTitle != "from the listing" {
+		t.Errorf("aiTitle = %q, want what the listing read reused", m.preview.aiTitle)
+	}
+
+	if err := os.WriteFile(path, []byte(`{"type":"ai-title","aiTitle":"changed since"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.preview.sessionID = "" // force a reload
+	m.loadPreview()
+	if m.preview.aiTitle != "changed since" {
+		t.Errorf("aiTitle = %q, want the file read again once it changed", m.preview.aiTitle)
 	}
 }

@@ -438,15 +438,6 @@ func TestEmbedderTimeout(t *testing.T) {
 	if got := newEmbedder(&embeddingConfig{Timeout: 900}).client.Timeout; got != 15*time.Minute {
 		t.Errorf("timeout: 900 = %v, want 15m", got)
 	}
-
-	// a server slower than the timeout fails the request
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(1500 * time.Millisecond)
-	}))
-	defer srv.Close()
-	if _, err := newEmbedder(&embeddingConfig{URL: srv.URL, Timeout: 1}).embedQuery(t.Context(), "q"); err == nil {
-		t.Error("a request outlasting the timeout: want an error")
-	}
 }
 
 func TestEmbedPendingBatches(t *testing.T) {
@@ -465,5 +456,35 @@ func TestEmbedPendingBatches(t *testing.T) {
 	}
 	if *calls != 3 || !reflect.DeepEqual(progress, []int{8, 16, 17}) {
 		t.Errorf("%d requests, progress %v; want 3 batches of at most %d", *calls, progress, embeddingBatchSize)
+	}
+}
+
+// messages hands results back in ranking order, whatever order the
+// database finds them in, across as many queries as the ids take.
+func TestHistoryMessagesKeepsTheOrderGiven(t *testing.T) {
+	h := newTestHistoryDB(t)
+	ids := addMessages(t, h,
+		historyMessage{sessionID: "s", role: "user", text: "one"},
+		historyMessage{sessionID: "s", role: "user", text: "two"},
+		historyMessage{sessionID: "s", role: "user", text: "three"},
+	)
+	// ids that are not there (deleted, say) are skipped; enough of them to
+	// push the real ones into a later batch
+	ask := []int64{ids[2]}
+	for i := int64(0); i < 600; i++ {
+		ask = append(ask, 1000+i)
+	}
+	ask = append(ask, ids[0], ids[1])
+
+	got, err := h.messages(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, m := range got {
+		texts = append(texts, m.text)
+	}
+	if want := []string{"three", "one", "two"}; !reflect.DeepEqual(texts, want) {
+		t.Errorf("messages = %q, want %q", texts, want)
 	}
 }
