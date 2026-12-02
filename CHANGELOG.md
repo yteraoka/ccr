@@ -1,5 +1,16 @@
 # Changelog
 
+## [v4.0.1](https://github.com/yteraoka/ccr/compare/v4.0.0...v4.0.1) - 2026-12-02
+
+- Update module github.com/ncruces/go-sqlite3 to v0.38.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/133
+- Update module github.com/ikawaha/kagome-dict/ipa to v1.2.7 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/135
+- Update module charm.land/bubbletea/v2 to v2.1.3 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/136
+- Update module github.com/ncruces/go-sqlite3 to v0.38.1 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/137
+- Update module charm.land/bubbletea/v2 to v2.2.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/138
+- Update module github.com/charmbracelet/x/ansi to v0.12.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/139
+- Update module github.com/ncruces/go-sqlite3 to v0.38.2 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/141
+- Drop tests that checked nothing and speed up the picker, filter and history search by @yteraoka in https://github.com/yteraoka/ccr/pull/142
+
 ## [v4.0.0](https://github.com/yteraoka/ccr/compare/v3.4.1...v4.0.0) - 2026-11-20
 
 - Update module github.com/ncruces/go-sqlite3 to v0.37.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/120
