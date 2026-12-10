@@ -14,7 +14,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/yuin/goldmark v1.8.7
 	github.com/yuin/goldmark-highlighting/v2 v2.0.0-20230729083705-37449abec8cc
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 )
 
 require (
