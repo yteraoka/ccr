@@ -1,5 +1,26 @@
 # Changelog
 
+## [v4.0.1](https://github.com/yteraoka/ccr/compare/v4.0.0...v4.0.1) - 2026-12-12
+
+- Update module github.com/ncruces/go-sqlite3 to v0.38.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/133
+- Update module github.com/ikawaha/kagome-dict/ipa to v1.2.7 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/135
+- Update module charm.land/bubbletea/v2 to v2.1.3 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/136
+- Update module github.com/ncruces/go-sqlite3 to v0.38.1 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/137
+- Update module charm.land/bubbletea/v2 to v2.2.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/138
+- Update module github.com/charmbracelet/x/ansi to v0.12.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/139
+- Update module github.com/ncruces/go-sqlite3 to v0.38.2 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/141
+- Drop tests that checked nothing and speed up the picker, filter and history search by @yteraoka in https://github.com/yteraoka/ccr/pull/142
+- Update dependency go to v1.27.5 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/143
+- Update module github.com/mattn/go-runewidth to v0.0.32 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/144
+- Update module charm.land/bubbletea/v2 to v2.3.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/145
+- Update dependency golangci-lint to v2.16.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/146
+- Update module github.com/ncruces/go-sqlite3 to v0.39.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/147
+- Update module golang.org/x/text to v0.45.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/148
+- Update module github.com/mattn/go-runewidth to v0.0.33 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/149
+- Use GitHub Actions workflow lockfile by @yteraoka in https://github.com/yteraoka/ccr/pull/150
+- Update module github.com/alecthomas/chroma/v2 to v3 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/140
+- Update module github.com/alecthomas/chroma/v2 to v2.27.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/151
+
 ## [v4.0.0](https://github.com/yteraoka/ccr/compare/v3.4.1...v4.0.0) - 2026-11-20
 
 - Update module github.com/ncruces/go-sqlite3 to v0.37.0 by @renovate[bot] in https://github.com/yteraoka/ccr/pull/120
