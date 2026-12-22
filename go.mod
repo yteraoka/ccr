@@ -11,7 +11,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/ikawaha/kagome-dict/ipa v1.2.7
 	github.com/ikawaha/kagome/v2 v2.11.1
-	github.com/mattn/go-runewidth v0.0.33
+	github.com/mattn/go-runewidth v0.0.34
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/yuin/goldmark v1.8.8
 	github.com/yuin/goldmark-highlighting/v2 v2.0.0-20230729083705-37449abec8cc
