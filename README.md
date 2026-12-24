@@ -100,6 +100,7 @@ The terminal splits into two panes:
 | `/` | Filter the list as you type (id and directory) |
 | `s` | Search past prompts and answers (see [below](#in-the-picker-s)) |
 | `Enter` | Resume the selected session (`cd` + `exec claude --resume <id>`) |
+| `c` | Resume the selected session in another folder (see [below](#resuming-in-another-folder-c)) |
 | `i` | Inspect the selected session's raw `jsonl` without leaving the terminal |
 | `v` | View the full transcript of the selected session in your browser (see below) |
 | `q`, `Esc`, `Ctrl-C` | Quit without doing anything |
@@ -113,20 +114,26 @@ The terminal splits into two panes:
 - `CCR_NO_BROWSER` — set it to `1` (anything but `0`, `false`, `no`, or `off`) to make `v` show the transcript URL instead of opening a browser, the same as passing `-n`.
 - If a `.envrc` file exists in the destination directory, it is loaded via `direnv exec`.
 
-### When the session's directory is gone
+### Resuming in another folder (`c`)
 
-A session started in a scratch folder that has since been deleted cannot
-be resumed where it ran. The preview marks such a directory `(gone)`, and
-`Enter` asks for another folder instead, starting from the directory ccr
-was run in (`Tab` completes a directory name, `Ctrl-U` clears the line,
-`Ctrl-W` deletes the last path element, `Esc` cancels). ccr then moves the
+`c` asks which folder to resume the selected session in, starting from the
+directory ccr was run in (`Tab` completes a directory name, `Ctrl-U` clears
+the line, `Ctrl-W` deletes the last path element, `Esc` cancels). ccr
+makes it a session of that folder, not just a one-off resume: it moves the
 session's files — `<session_id>.jsonl` and the `<session_id>/` directory
 holding its sub agents' transcripts and tool results — from
 `${CLAUDE_CONFIG_DIR}/projects/<old project>/` to the new folder's project
 directory, removes the old project directory if that leaves it empty, and
 resumes there. Nothing is overwritten: if the destination already holds
-the session, ccr says so and leaves both alone. The same applies to
-`Enter` on the history search screen.
+the session, ccr says so and leaves both alone. A session that is running
+is not moved either. From then on the session is listed and resumed in the
+new folder; to undo the move, press `c` again and give the old one.
+
+A session started in a scratch folder that has since been deleted cannot
+be resumed where it ran. The preview marks such a directory `(gone)`, and
+`Enter` asks for another folder the same way `c` does.
+
+Both keys work on the history search screen too.
 
 ## Inspecting the raw `jsonl` (`i`)
 

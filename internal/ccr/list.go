@@ -37,6 +37,11 @@ type listedFile struct {
 	info *sessionInfo
 }
 
+// cwdGone reports whether the directory the session ran in no longer exists.
+func (e sessionEntry) cwdGone() bool {
+	return e.cwd != "" && !dirExists(e.cwd)
+}
+
 // sessionFile returns where the session's jsonl is: where the listing
 // found it, or else wherever lookupSessionFile finds it now.
 func (e sessionEntry) sessionFile() (string, error) {

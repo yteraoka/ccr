@@ -22,7 +22,7 @@ var (
 
 const promptBullet = "·" // U+00B7 MIDDLE DOT, representable in Latin-1
 
-const keyLegend = "j/k/n/p: move  space/b: page  /: filter  s: history  enter: resume  i: jsonl  q: quit"
+const keyLegend = "j/k/n/p: move  space/b: page  /: filter  s: history  enter: resume  c: change dir  i: jsonl  q: quit"
 
 // previewData is everything the bottom pane shows about the highlighted
 // session. sessionID doubles as loadPreview's cache key: it is filled in
@@ -73,8 +73,8 @@ type pickerModel struct {
 
 	statusMsg string
 
-	// relocate is the prompt asking where to resume a session whose
-	// directory is gone, while it is open.
+	// relocate is the prompt asking where to resume a session, because of c
+	// or because its directory is gone, while it is open.
 	relocate *relocatePrompt
 
 	// noBrowser keeps v from shelling out to a browser, showing the
@@ -175,6 +175,15 @@ func (m pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m.resume(session)
+		case "c":
+			session, ok := m.current()
+			if !ok {
+				return m, nil
+			}
+			m.statusMsg = ""
+			if err := m.askWhereToResume(session); err != nil {
+				m.statusMsg = "error: " + err.Error()
+			}
 		case "i":
 			session, ok := m.current()
 			if !ok {
@@ -200,14 +209,22 @@ func (m pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // resume ends the picker on entry, to be resumed, unless the directory it
 // ran in is gone: then it first asks for another one to move it to.
 func (m pickerModel) resume(entry sessionEntry) (tea.Model, tea.Cmd) {
-	if entry.cwd != "" && !dirExists(entry.cwd) {
-		if path, err := entry.sessionFile(); err == nil {
-			m.relocate = newRelocatePrompt(entry, path)
-			return m, nil
-		}
+	if entry.cwdGone() && m.askWhereToResume(entry) == nil {
+		return m, nil
 	}
 	m.selected = entry
 	return m, tea.Quit
+}
+
+// askWhereToResume opens the prompt for the folder to move entry to and
+// resume it in.
+func (m *pickerModel) askWhereToResume(entry sessionEntry) error {
+	path, err := entry.sessionFile()
+	if err != nil {
+		return err
+	}
+	m.relocate = newRelocatePrompt(entry, path)
+	return nil
 }
 
 // openTranscript serves sessionID's transcript and opens it in a browser
