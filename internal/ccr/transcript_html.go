@@ -5,44 +5,54 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/alecthomas/chroma/v2"
-	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
-	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
-	"github.com/yuin/goldmark"
-	highlighting "github.com/yuin/goldmark-highlighting/v2"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/util"
+	"github.com/alecthomas/chroma/v3"
+	chromahtml "github.com/alecthomas/chroma/v3/formatters/html"
+	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/alecthomas/chroma/v3/styles"
+	highlighting "github.com/yuin/goldmark-highlighting/v3"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/renderer"
+	goldmarkhtml "github.com/yuin/goldmark/v2/renderer/html"
 )
 
 const chromaStyleName = "github"
 
 var chromaStyle = styles.Get(chromaStyleName)
 
-var markdownRenderer = goldmark.New(
-	goldmark.WithExtensions(
-		extension.GFM,
-		highlighting.NewHighlighting(highlighting.WithStyle(chromaStyleName)),
-	),
-	// A priority below the default HTML renderer's 1000 takes over the two
-	// raw-HTML node kinds from it.
-	goldmark.WithRendererOptions(
-		renderer.WithNodeRenderers(util.Prioritized(rawHTMLEscaper{}, 100)),
+var markdownParser = parser.New(
+	parser.WithExtensions(
+		extension.NewGFMParser(),
+		highlighting.NewParser(),
 	),
 )
 
-// rawHTMLEscaper renders the HTML found inside Markdown as literal text
-// rather than as markup. A transcript is a record of what was said, and
-// tags are part of what was said: the pseudo-XML wrappers Claude Code
-// injects into message text (<system-reminder>, <task-id>, ...) and any
-// tag a user or a tool quoted in prose. Handing those to the browser
+var markdownRenderer = goldmarkhtml.New(
+	goldmarkhtml.WithExtensions(
+		extension.NewGFMHTMLRenderer(),
+		highlighting.NewHTMLRenderer(highlighting.WithStyle(chromaStyleName)),
+	),
+	// These take the two raw-HTML node kinds over from the default renderer.
+	goldmarkhtml.WithNodeRenderers(map[ast.NodeKind]goldmarkhtml.NodeRenderer{
+		ast.KindRawHTML:   goldmarkhtml.NodeRendererFunc(renderEscapedRawHTML),
+		ast.KindHTMLBlock: goldmarkhtml.NodeRendererFunc(renderEscapedHTMLBlock),
+	}),
+)
+
+// renderEscapedRawHTML writes an inline tag (<b>, </b>, <br/>) as text.
+//
+// It and renderEscapedHTMLBlock render the HTML found inside Markdown as
+// literal text rather than as markup. A transcript is a record of what was
+// said, and tags are part of what was said: the pseudo-XML wrappers Claude
+// Code injects into message text (<system-reminder>, <task-id>, ...) and
+// any tag a user or a tool quoted in prose. Handing those to the browser
 // loses them -- an unknown element shows only its children, a <script>
 // or a stray unclosed tag can take the rest of the card with it -- so
 // they are escaped and shown as written instead.
@@ -50,23 +60,12 @@ var markdownRenderer = goldmark.New(
 // This replaces goldmark's own two choices, neither of which shows the
 // text: with WithUnsafe the markup is live, and without it raw HTML is
 // dropped for an "omitted" comment.
-type rawHTMLEscaper struct{}
-
-func (rawHTMLEscaper) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
-	reg.Register(ast.KindRawHTML, renderEscapedRawHTML)
-	reg.Register(ast.KindHTMLBlock, renderEscapedHTMLBlock)
-}
-
-// renderEscapedRawHTML writes an inline tag (<b>, </b>, <br/>) as text.
-func renderEscapedRawHTML(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func renderEscapedRawHTML(w io.Writer, source []byte, node ast.Node, entering bool, _ renderer.Context) (ast.WalkStatus, error) {
 	if !entering {
 		return ast.WalkSkipChildren, nil
 	}
 	n := node.(*ast.RawHTML)
-	for i := 0; i < n.Segments.Len(); i++ {
-		seg := n.Segments.At(i)
-		_, _ = w.WriteString(html.EscapeString(string(seg.Value(source))))
-	}
+	_, _ = io.WriteString(w, html.EscapeString(n.Value.Str(source)))
 	return ast.WalkSkipChildren, nil
 }
 
@@ -75,33 +74,23 @@ func renderEscapedRawHTML(w util.BufWriter, source []byte, node ast.Node, enteri
 // document of its own, and running it together into one paragraph would
 // be harder to read than the tags are -- so the block preserves newlines
 // and wraps long lines.
-func renderEscapedHTMLBlock(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func renderEscapedHTMLBlock(w io.Writer, source []byte, node ast.Node, entering bool, _ renderer.Context) (ast.WalkStatus, error) {
 	if !entering {
 		return ast.WalkContinue, nil
 	}
 	n := node.(*ast.HTMLBlock)
-	var raw []byte
-	lines := n.Lines()
-	for i := 0; i < lines.Len(); i++ {
-		line := lines.At(i)
-		raw = append(raw, line.Value(source)...)
-	}
-	if n.HasClosure() {
-		closure := n.ClosureLine
-		raw = append(raw, closure.Value(source)...)
-	}
-	_, _ = w.WriteString(`<div class="raw-html">`)
-	_, _ = w.WriteString(html.EscapeString(strings.TrimRight(string(raw), "\n")))
-	_, _ = w.WriteString("</div>\n")
+	raw := strings.TrimRight(n.Value.Str(source), "\n")
+	_, _ = io.WriteString(w, `<div class="raw-html">`+html.EscapeString(raw)+"</div>\n")
 	return ast.WalkContinue, nil
 }
 
 // renderMarkdown converts Markdown text (assistant prose, human prompts,
-// thinking blocks) to HTML. HTML in the text itself is escaped by
-// rawHTMLEscaper and shown as written.
+// thinking blocks) to HTML. HTML in the text itself is escaped by the
+// renderers above and shown as written.
 func renderMarkdown(text string) string {
+	source := []byte(text)
 	var buf bytes.Buffer
-	if err := markdownRenderer.Convert([]byte(text), &buf); err != nil {
+	if err := markdownRenderer.Render(&buf, source, markdownParser.Parse(source)); err != nil {
 		return "<pre>" + html.EscapeString(text) + "</pre>"
 	}
 	return buf.String()
@@ -135,7 +124,7 @@ func highlightCode(code, lexerNameOrPath string) string {
 
 	lexer := chroma.Coalesce(guessLexer(lexerNameOrPath))
 	body := "<pre>" + html.EscapeString(code) + "</pre>"
-	if iterator, err := lexer.Tokenise(nil, code); err == nil {
+	if iterator, err := lexer.Tokenise(code); err == nil {
 		var buf bytes.Buffer
 		if formatErr := chromahtml.New().Format(&buf, chromaStyle, iterator); formatErr == nil {
 			body = buf.String()

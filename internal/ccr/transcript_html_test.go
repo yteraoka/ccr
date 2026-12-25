@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3/lexers"
 )
 
 func TestBuildUnifiedDiff(t *testing.T) {
@@ -131,6 +131,18 @@ func TestRenderMarkdownEscapesHTMLBlock(t *testing.T) {
 	// goldmark's own no-unsafe rendering drops the block for this comment.
 	if strings.Contains(got, "omitted") {
 		t.Errorf("renderMarkdown = %q, want the raw HTML kept, not omitted", got)
+	}
+}
+
+func TestRenderMarkdownHighlightsFencedCode(t *testing.T) {
+	got := renderMarkdown("```go\nfunc main() {}\n```")
+	if !strings.Contains(got, `<span style="color:`) {
+		t.Errorf("renderMarkdown = %q, want the code split into styled tokens", got)
+	}
+	// a language chroma has no lexer for is still shown, escaped
+	got = renderMarkdown("```no-such-language\n<b>x</b>\n```")
+	if !strings.Contains(got, "&lt;b&gt;x&lt;/b&gt;") {
+		t.Errorf("renderMarkdown = %q, want the code kept and escaped", got)
 	}
 }
 
