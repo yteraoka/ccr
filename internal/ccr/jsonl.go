@@ -99,10 +99,12 @@ func encodeProjectDir(path string) string {
 
 // cwdChooser picks, from the "cwd" fields of a session file's lines, the
 // directory the session belongs to: the last one that encodes to the name of
-// the project directory the file sits in, falling back to the first one when
-// none does. A session moved to another folder (see relocateSession) keeps
-// its old lines, whose cwd is the folder that is gone, so the first cwd alone
-// would point back there; the project directory is what claude --resume
+// the project directory the file sits in. When none does, it is the existing
+// directory that name stands for (see findProjectCwd), and failing that the
+// first one. A session moved to another folder (see relocateSession) keeps
+// its old lines, whose cwd is the folder it left, and has no others until
+// claude writes one in the new folder, so the first cwd alone would point
+// back there; the project directory is what claude --resume
 // finds the session by, so the cwd matching it is where to resume. A session
 // that never moved has its original cwd matching, and a later line whose cwd
 // wandered elsewhere does not.
@@ -134,5 +136,55 @@ func (c cwdChooser) cwd() string {
 	if c.matched != "" {
 		return c.matched
 	}
+	if c.first != "" {
+		if dir := findProjectCwd(c.project); dir != "" {
+			return dir
+		}
+	}
 	return c.first
+}
+
+// findProjectCwd returns an existing directory that encodes to project, or
+// "" if there is none. Different directories can encode the same (/a/b-c and
+// /a/b/c), and nothing tells which one was meant, but the session is claude's
+// in any of them; ccr's own directory is preferred, as that is where its
+// sessions are being asked for.
+func findProjectCwd(project string) string {
+	if !strings.HasPrefix(project, "-") { // not an absolute path
+		return ""
+	}
+	if wd, err := os.Getwd(); err == nil && encodeProjectDir(wd) == project {
+		return wd
+	}
+	return findEncodedDir(string(filepath.Separator), project)
+}
+
+// findEncodedDir looks under dir, which ends in a separator, for a directory
+// whose path from that separator on encodes to rest. Only directories whose
+// name rest continues with are gone into.
+func findEncodedDir(dir, rest string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		// symlinks are not followed: claude uses the physical path
+		if !e.IsDir() {
+			continue
+		}
+		left, ok := strings.CutPrefix(rest, "-"+encodeProjectDir(e.Name()))
+		if !ok {
+			continue
+		}
+		path := dir + e.Name()
+		if left == "" {
+			return path
+		}
+		if strings.HasPrefix(left, "-") {
+			if found := findEncodedDir(path+string(filepath.Separator), left); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
 }

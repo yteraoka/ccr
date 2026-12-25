@@ -77,23 +77,29 @@ Enter で選択したセッションの cwd に移動して
 exec で `claude --resume <session_id>` を実行します。移動先の cwd に `.envrc` が
 あり `direnv` が PATH 上にあれば、`direnv exec <cwd> claude --resume <session_id>`
 経由で実行し、その環境を読み込みます(direnv 自身が claude に exec するため
-余計なプロセスは残りません)。セッションの cwd が既に存在しない場合(一時的な作業
+余計なプロセスは残りません)。`c` を押すと、選択したセッションを別のフォルダで
+resume します: 最下部を再開先フォルダの入力プロンプト
+(`move the session and resume in …`)にし、確定するとセッションのファイルを移動して
+そこで resume します。セッションの cwd が既に存在しない場合(一時的な作業
 フォルダが削除された場合など)は、プレビューの `Directory:` のパスの前に `(gone)` を添え、
-Enter で resume する代わりに最下部を再開先フォルダの入力プロンプトにします
-(初期値は ccr のカレントディレクトリ。Tab でディレクトリ名を補完(隠し
+Enter で resume する代わりに `c` と同じプロンプト(`<cwd> is gone; resume in …`)を
+出します。プロンプトの操作と移動の処理は両者共通です(初期値は ccr のカレントディレクトリ。Tab でディレクトリ名を補完(隠し
 ディレクトリは `.` を入力したときのみ)、Ctrl-U で消去、Ctrl-W で最後の要素を削除、
 Esc / Ctrl-C で取り消し)。Enter で確定すると `~` / `$VAR` を展開し、相対パスは
 ccr のカレントディレクトリ基準、symlink を解決した上で、ディレクトリでなければ
-プロンプトにエラーを出して入力を続けます。実行中のセッション(PID がある)も
-移動しません。確定したら、セッションの `<session_id>.jsonl` とその横の
+プロンプトにエラーを出して入力を続けます。実行中のセッション(一覧に PID があるか、
+確定時に `sessions/<pid>.json` を読み直して実行中と判定できたもの)も移動しません。確定したら、セッションの `<session_id>.jsonl` とその横の
 `<session_id>/`(subagents や tool-results)を同じ config ディレクトリの
 `projects/<新しい cwd の encoded_cwd>/` へ rename で移動し(移動先に既にあれば
 エラーにして何も動かさない。ディレクトリの移動に失敗したら jsonl を戻す)、
 空になった元の project ディレクトリを削除して、新しい cwd で resume します。
 移動後も jsonl の既存の行の `cwd` は元のフォルダのままなので、セッションの cwd は
 「ファイルが置かれた project ディレクトリ名と encode 結果が一致する最後の `cwd`、
-一致するものが無ければ最初の `cwd`」とします(一覧・プレビュー・HTML で共通)。
-履歴検索の画面からの resume も、記録された cwd ではなく transcript から
+一致するものが無ければ encode 結果がその名前になる実在のディレクトリ(ccr の
+カレントディレクトリを優先し、無ければ `/` から名前が一致するものだけをたどって
+探す。移動後に claude がまだ何も書いていないセッションのため)、それも無ければ最初の
+`cwd`」とします(一覧・プレビュー・HTML で共通)。
+履歴検索の画面からの resume(Enter / `c`)も、記録された cwd ではなく transcript から
 この規則で求めた cwd を使い、同じく無ければ再開先を尋ねます。`v` で選択中セッションの jsonl 全体を Human/AI が
 見やすく区別された自己完結 HTML(light 基調の配色、Markdown レンダリング、コマンド
 実行結果や diff の syntax highlight 付き)として表示するページを `$BROWSER` で
@@ -319,7 +325,7 @@ UserPromptSubmit の stdout は会話に追加されるため、hook は stdout 
   cwd・日時・発言者と全文(幅で折り返し、長い場合は最初の一致の1行前から表示)、
   最下部に `<n> results for "<query>" (<mode>)` などのステータスを表示します。
 - 移動キーは picker と同じ。Enter でそのメッセージの session を、記録された cwd と
-  `CLAUDE_CONFIG_DIR` で resume。`i` / `v` はそのセッションの jsonl / HTML を開きます
+  `CLAUDE_CONFIG_DIR` で resume、`c` で再開先のフォルダを指定して resume。`i` / `v` はそのセッションの jsonl / HTML を開きます
   (記録された config ディレクトリも session ファイルの探索対象に加えます)。
   `s` / `/` でクエリを編集して再検索、q / Esc で picker に戻ります(画面は保持され、
   再度 `s` で前回の結果とクエリに戻ります)。入力中の Esc は、結果があれば編集を
@@ -330,7 +336,7 @@ UserPromptSubmit の stdout は会話に追加されるため、hook は stdout 
   通常と同じページで表示し、ヘッダーの下に transcript が無いこと・記録された件数・
   tool 呼び出しなどは含まないことを注記します(`{ }` ボタンは出さず、`/raw` と
   sub agent は 404。履歴 DB のファイルが無ければ作らずに 404)。履歴検索の画面では
-  プレビューに `Transcript: gone (v shows what the history kept)` を出し、Enter
+  プレビューに `Transcript: gone (v shows what the history kept)` を出し、Enter / `c`
   (claude は transcript 無しに resume できない)と `i` はステータスにその旨を出して
   何もしません。
 

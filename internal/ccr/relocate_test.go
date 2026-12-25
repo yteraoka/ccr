@@ -159,10 +159,10 @@ func TestPickerEnterOnGoneDirectoryAsksWhereAndMoves(t *testing.T) {
 	if _, err := os.Stat(moved); err != nil {
 		t.Errorf("the session was not moved: %v", err)
 	}
-	if got, _ := parseSessionInfo(moved); got.cwd != cwd {
-		// claude has not written a line in the new place yet; the next
-		// resume is what records it, and from then on the new cwd wins
-		t.Errorf("moved session's cwd = %q, want the old one %q until claude writes there", got.cwd, cwd)
+	if got, _ := parseSessionInfo(moved); got.cwd != real {
+		// claude has not written a line in the new place yet, so only the
+		// project directory's name says where the session is now
+		t.Errorf("moved session's cwd = %q, want the new one %q", got.cwd, real)
 	}
 }
 
@@ -247,7 +247,7 @@ func TestDropLastPathElement(t *testing.T) {
 }
 
 func TestRelocatePromptKeepsTheEndOfALongPath(t *testing.T) {
-	r := &relocatePrompt{entry: sessionEntry{cwd: "/tmp/old"}, input: "/very/long/path/that/does/not/fit/the/line/target"}
+	r := &relocatePrompt{entry: sessionEntry{cwd: "/tmp/old"}, gone: true, input: "/very/long/path/that/does/not/fit/the/line/target"}
 	got := r.prompt(40)
 	if w := ansi.StringWidth(got); w > 40 {
 		t.Errorf("prompt is %d columns wide: %q", w, got)
@@ -313,7 +313,7 @@ func TestCompleteDirWithAVariableAsTheLastElement(t *testing.T) {
 }
 
 func TestRelocatePromptAddsNoEllipsisWhenTheShortLabelFits(t *testing.T) {
-	r := &relocatePrompt{entry: sessionEntry{cwd: "/a/rather/long/directory/that/is/gone"}, input: "/tmp/new"}
+	r := &relocatePrompt{entry: sessionEntry{cwd: "/a/rather/long/directory/that/is/gone"}, gone: true, input: "/tmp/new"}
 	got := r.prompt(40)
 	if got != "resume in: /tmp/new▏" {
 		t.Errorf("prompt = %q, want the whole path with nothing marked as cut", got)
@@ -336,8 +336,8 @@ func TestHistoryScreenRefusesToMoveARunningSession(t *testing.T) {
 
 	m := runSearch(t, typeKeys(t, openHistory(t), "scratch"))
 	updated, _ := m.Update(press(tea.KeyEnter))
-	if pm := updated.(pickerModel); pm.relocate == nil || pm.relocate.entry.pid != 111 {
-		t.Fatalf("relocate = %+v, want the running pid carried over", pm.relocate)
+	if pm := updated.(pickerModel); pm.relocate == nil {
+		t.Fatal("enter on a gone directory did not ask where to resume")
 	}
 	updated, cmd := updated.Update(press(tea.KeyEnter))
 	pm := updated.(pickerModel)
@@ -346,5 +346,129 @@ func TestHistoryScreenRefusesToMoveARunningSession(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("a running session was moved: %v", err)
+	}
+}
+
+func TestPickerChangeDirMovesASessionWhoseDirectoryExists(t *testing.T) {
+	cfg, work := t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	makeSession(t, cfg, work, "s1")
+	target, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := newPickerModel([]sessionEntry{{id: "s1", cwd: work, configDir: cfg}})
+	m.width, m.height = 200, 30
+	updated := typeKeys(t, m, "c")
+	pm := updated.(pickerModel)
+	if pm.relocate == nil || pm.selected.id != "" {
+		t.Fatalf("c: relocate %v, selected %+v", pm.relocate, pm.selected)
+	}
+	lines := strings.Split(ansi.Strip(pm.View().Content), "\n")
+	if footer := lines[len(lines)-1]; !strings.HasPrefix(footer, "move the session and resume in") {
+		t.Errorf("footer = %q, want the prompt, not saying the directory is gone", footer)
+	}
+
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	updated = typeKeys(t, updated, target)
+	updated, cmd := updated.Update(press(tea.KeyEnter))
+	if pm := updated.(pickerModel); cmd == nil || pm.selected.id != "s1" || pm.selected.cwd != target {
+		t.Fatalf("selected %+v, cmd %v", pm.selected, cmd != nil)
+	}
+
+	// The old directory is still there and still the only cwd in the file,
+	// but the session is listed, and so resumed, in the new one.
+	entries, err := collectSessions(filepath.Join(cfg, "projects"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("collectSessions = %+v, %v", entries, err)
+	}
+	if entries[0].cwd != target {
+		t.Errorf("listed cwd = %q, want %q", entries[0].cwd, target)
+	}
+}
+
+func TestPickerChangeDirWithoutATranscript(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	m := newPickerModel([]sessionEntry{{id: "s1", cwd: t.TempDir()}})
+	pm := typeKeys(t, m, "c").(pickerModel)
+	if pm.relocate != nil || !strings.HasPrefix(pm.statusMsg, "error: ") {
+		t.Errorf("relocate %v, status %q", pm.relocate, pm.statusMsg)
+	}
+}
+
+// A session resumed in another terminal after the list was drawn has no pid
+// in its row, but moving its files would still pull them from under claude.
+func TestPickerRefusesToMoveASessionStartedSinceListed(t *testing.T) {
+	cfg, work, target := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	makeSession(t, cfg, work, "s1")
+	orig := isClaudeProcess
+	isClaudeProcess = func(pid int) bool { return pid == 111 }
+	t.Cleanup(func() { isClaudeProcess = orig })
+
+	var updated tea.Model = newPickerModel([]sessionEntry{{id: "s1", cwd: work}})
+	updated = typeKeys(t, updated, "c")
+	writeTranscript(t, filepath.Join(cfg, "sessions", "111.json"), `{"pid":111,"sessionId":"s1"}`)
+	updated, _ = updated.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	updated = typeKeys(t, updated, target)
+	updated, cmd := updated.Update(press(tea.KeyEnter))
+	pm := updated.(pickerModel)
+	if pm.relocate == nil || pm.relocate.err == nil || !strings.Contains(pm.relocate.err.Error(), "running (pid 111)") || cmd != nil {
+		t.Fatalf("relocate %+v, cmd %v", pm.relocate, cmd != nil)
+	}
+	if _, err := os.Stat(filepath.Join(cfg, "projects", encodeProjectDir(work), "s1.jsonl")); err != nil {
+		t.Errorf("a running session was moved: %v", err)
+	}
+}
+
+func TestHistoryScreenChangeDir(t *testing.T) {
+	cfg, work := t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	makeSession(t, cfg, work, "s1")
+	historyFixture(t, historyMessage{sessionID: "s1", role: "user", cwd: work, text: "scratch work"})
+
+	m := runSearch(t, typeKeys(t, openHistory(t), "scratch"))
+	pm := typeKeys(t, m, "c").(pickerModel)
+	if pm.relocate == nil || pm.relocate.gone || pm.relocate.entry.cwd != work {
+		t.Fatalf("c: relocate %+v", pm.relocate)
+	}
+	updated, _ := pm.Update(press(tea.KeyEscape))
+	if pm := updated.(pickerModel); pm.relocate != nil || !pm.history.open {
+		t.Errorf("esc: relocate %v, history open %v", pm.relocate, pm.history.open)
+	}
+}
+
+func TestFindProjectCwd(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "my" matches the start of my-app's encoding too, and leads nowhere
+	want := filepath.Join(root, "my-app", ".sub_dir", "ほげ")
+	for _, d := range []string{want, filepath.Join(root, "my")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := findProjectCwd(encodeProjectDir(want)); got != want {
+		t.Errorf("findProjectCwd = %q, want %q", got, want)
+	}
+	for _, project := range []string{encodeProjectDir(filepath.Join(root, "my-ap")), "subagents", "-", ""} {
+		if got := findProjectCwd(project); got != "" {
+			t.Errorf("findProjectCwd(%q) = %q, want none", project, got)
+		}
+	}
+
+	// of the directories encoding the same, ccr's own is the one
+	for _, d := range []string{"x-y", filepath.Join("x", "y")} {
+		dir := filepath.Join(root, d)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(dir)
+		if got := findProjectCwd(encodeProjectDir(dir)); got != dir {
+			t.Errorf("in %s: findProjectCwd = %q", dir, got)
+		}
 	}
 }

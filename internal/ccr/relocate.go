@@ -11,12 +11,17 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// relocatePrompt asks where to resume a session whose directory no longer
-// exists (a scratch folder that has since been deleted, typically). Once a
-// folder is given, the session's files are moved to that folder's project
-// directory, so claude --resume run there finds it.
+// relocatePrompt asks which folder to resume a session in: because the user
+// wants another one (c), or because the session's own no longer exists (a
+// scratch folder that has since been deleted, typically). Once a folder is
+// given, the session's files are moved to that folder's project directory:
+// that makes it a session of that folder, listed and resumed there from then
+// on, and lets a claude that only looks in its own project find it.
 type relocatePrompt struct {
 	entry sessionEntry
+	// gone says the session's directory no longer exists, which is then
+	// why the prompt is there.
+	gone bool
 	// path is the session's jsonl, which is what gets moved.
 	path  string
 	input string
@@ -27,7 +32,7 @@ type relocatePrompt struct {
 // folder the session is most likely meant to continue in.
 func newRelocatePrompt(entry sessionEntry, path string) *relocatePrompt {
 	input, _ := os.Getwd()
-	return &relocatePrompt{entry: entry, path: path, input: input}
+	return &relocatePrompt{entry: entry, gone: entry.cwdGone(), path: path, input: input}
 }
 
 // key applies one keypress. done says the prompt is over: with ok the
@@ -39,8 +44,10 @@ func (r *relocatePrompt) key(key, text string) (entry sessionEntry, done, ok boo
 		return sessionEntry{}, true, false
 	case "enter":
 		dir, err := resolveDir(r.input)
-		if err == nil && r.entry.pid != 0 {
-			err = fmt.Errorf("the session is running (pid %d)", r.entry.pid)
+		if err == nil {
+			if pid := r.runningPID(); pid != 0 {
+				err = fmt.Errorf("the session is running (pid %d)", pid)
+			}
 		}
 		if err == nil {
 			err = relocateSession(r.path, dir)
@@ -73,11 +80,26 @@ func (r *relocatePrompt) key(key, text string) (entry sessionEntry, done, ok boo
 	return sessionEntry{}, false, false
 }
 
+// runningPID is the claude process running the session, or 0. The pid the
+// entry was listed with can be out of date, as the session may have been
+// resumed in another terminal since, so the config directory the transcript
+// is in (<dir>/projects/<project>/<id>.jsonl) is asked again.
+func (r *relocatePrompt) runningPID() int {
+	if r.entry.pid != 0 {
+		return r.entry.pid
+	}
+	dir := filepath.Dir(filepath.Dir(filepath.Dir(r.path)))
+	return loadRunningSessionPIDs(sessionsDir(dir))[r.entry.id]
+}
+
 // prompt is the footer line while the prompt is open. When it does not
 // fit, the start of the typed path gives way first: its end is what is
 // being typed.
 func (r *relocatePrompt) prompt(width int) string {
-	label := r.entry.cwd + " is gone; resume in (tab: complete, esc: cancel): "
+	label := "move the session and resume in (tab: complete, esc: cancel): "
+	if r.gone {
+		label = r.entry.cwd + " is gone; resume in (tab: complete, esc: cancel): "
+	}
 	if r.err != nil {
 		label = "error: " + r.err.Error() + "; resume in: "
 	}
