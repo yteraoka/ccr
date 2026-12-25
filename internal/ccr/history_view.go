@@ -14,7 +14,7 @@ import (
 // historyResultLimit is how many matches the history screen asks for.
 const historyResultLimit = 100
 
-const historyLegend = "j/k/n/p: move  space/b: page  enter: resume  i: jsonl  v: browser  s or /: search  m: mode  q: back"
+const historyLegend = "j/k/n/p: move  space/b: page  enter: resume  c: change dir  i: jsonl  v: browser  s or /: search  m: mode  q: back"
 
 // historyView is the picker's history search screen (s): a query prompt,
 // the prompts and answers matching it, and the one under the cursor in
@@ -255,7 +255,7 @@ func (m pickerModel) updateHistory(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		v.move(-len(v.results), rows)
 	case "end", "G":
 		v.move(len(v.results), rows)
-	case "enter":
+	case "enter", "c":
 		if r, ok := v.current(); ok {
 			// claude cannot resume a session without its transcript, and
 			// would only say so after ccr has handed the terminal over
@@ -263,20 +263,12 @@ func (m pickerModel) updateHistory(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				v.status = "this session's transcript is gone, so it cannot be resumed (v shows what the history kept)"
 				return m, nil
 			}
-			// the transcript knows where a moved session went; the
-			// history keeps the directory each message was recorded in
-			entry := sessionEntry{id: r.sessionID, cwd: r.cwd, configDir: r.configDir}
-			rememberConfigDir(r.configDir)
-			if path, err := lookupSessionFile(r.sessionID); err == nil {
-				if info, err := parseSessionInfo(path); err == nil && info.cwd != "" {
-					entry.cwd = info.cwd
+			entry := r.sessionEntry()
+			if key == "c" {
+				if err := m.askWhereToResume(entry); err != nil {
+					v.status = "error: " + err.Error()
 				}
-				// a running session must not be moved, and unlike the
-				// picker's rows the history knows nothing of what runs; the
-				// claude running it records itself in the config directory
-				// the transcript is in (<dir>/projects/<project>/<id>.jsonl)
-				dir := filepath.Dir(filepath.Dir(filepath.Dir(path)))
-				entry.pid = loadRunningSessionPIDs(sessionsDir(dir))[r.sessionID]
+				return m, nil
 			}
 			return m.resume(entry)
 		}
@@ -300,6 +292,20 @@ func (m pickerModel) updateHistory(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// sessionEntry is the session r was recorded in, as resuming it needs it.
+func (r historyMessage) sessionEntry() sessionEntry {
+	// the transcript knows where a moved session went; the history keeps
+	// the directory each message was recorded in
+	entry := sessionEntry{id: r.sessionID, cwd: r.cwd, configDir: r.configDir}
+	rememberConfigDir(r.configDir)
+	if path, err := lookupSessionFile(r.sessionID); err == nil {
+		if info, err := parseSessionInfo(path); err == nil && info.cwd != "" {
+			entry.cwd = info.cwd
+		}
+	}
+	return entry
 }
 
 // view draws the history screen, with footer in place of its own bottom
