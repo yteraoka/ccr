@@ -11,7 +11,7 @@ require (
 	github.com/ikawaha/kagome-dict/ipa v1.2.7
 	github.com/ikawaha/kagome/v2 v2.11.1
 	github.com/mattn/go-runewidth v0.0.34
-	github.com/ncruces/go-sqlite3 v0.39.0
+	github.com/ncruces/go-sqlite3 v0.39.1
 	github.com/yuin/goldmark-highlighting/v3 v3.1.2
 	github.com/yuin/goldmark/v2 v2.2.1
 	golang.org/x/text v0.45.0
@@ -29,7 +29,7 @@ require (
 	github.com/ikawaha/kagome-dict v1.1.8 // indirect
 	github.com/lucasb-eyer/go-colorful v1.5.0 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
-	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect
+	github.com/ncruces/go-sqlite3-wasm/v6 v6.9.35500 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
